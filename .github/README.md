@@ -3,7 +3,8 @@
 A personal fork of [Ghostty](https://github.com/ghostty-org/ghostty) (Linux,
 GTK) that adds:
 
-- **A corner widget** in every terminal: the date, a big clock, the weather,
+- **A corner widget** in the top-right of every window (one, however you
+  split it): the date, a big clock, the weather,
   and the song that's playing, with its album cover drawn as a record and
   the song's progress as a ring around it. Music comes from any player on
   the computer (Spotify, a browser tab), or from the microphone through

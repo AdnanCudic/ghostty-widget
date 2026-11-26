@@ -1,7 +1,8 @@
 # Corner widget
 
 This fork of Ghostty adds a small widget to the top-right corner of every
-terminal: the date, a big clock, the weather and the song playing in the room.
+window (once per window, however many splits it has): the date, a big clock,
+the weather and the song playing in the room.
 
 Click the record (the round album cover) to show the song's lyrics below
 it, and click it again to hide them. The sheet scrolls; when the lyrics are
