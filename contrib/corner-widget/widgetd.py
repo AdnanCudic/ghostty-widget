@@ -132,25 +132,76 @@ def weather():
     }
 
 
+MIC_NODE = "ghostty-widget-mic"  # our recording stream's name in PipeWire
+
+
+def mic_sources():
+    """Names of the inputs our recording stream is connected to, or None
+    if PipeWire can't be asked."""
+    try:
+        out = subprocess.run(["pw-link", "-l"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    sources, ours = set(), False
+    for line in out.splitlines():
+        if not line.startswith(" "):
+            ours = line.startswith(MIC_NODE + ":")
+        elif ours and "|<-" in line:
+            sources.add(line.split("|<-", 1)[1].strip().rsplit(":", 1)[0])
+    return sources
+
+
+def mic_present():
+    try:
+        out = subprocess.run(["pw-link", "-o"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True  # can't tell: try anyway
+    return any(line.startswith(MIC + ":") for line in out.splitlines())
+
+
 class MicStream:
-    """One pw-record kept running, holding the last CLIP_SECONDS of audio."""
+    """One pw-record kept running, holding the last CLIP_SECONDS of audio.
+
+    If the chosen microphone isn't there when recording starts (it can
+    appear late after boot), PipeWire quietly records from the default
+    input instead. So we wait for it, and a watchdog restarts the
+    recording whenever it's connected to anything else."""
 
     def __init__(self):
         self.lock = threading.Lock()
         self.buf = bytearray()
+        self.proc = None
+        self.started = 0.0
         threading.Thread(target=self.run, daemon=True).start()
+        if MIC != "default":
+            threading.Thread(target=self.watch, daemon=True).start()
+
+    def watch(self):
+        while True:
+            time.sleep(30)
+            proc = self.proc
+            if proc is None or proc.poll() is not None or time.time() - self.started < 10:
+                continue
+            sources = mic_sources()
+            if sources is not None and MIC not in sources:
+                proc.kill()  # run() reopens it on the right input
 
     def run(self):
-        cmd = ["pw-record", "--rate", str(SAMPLE_RATE), "--channels", "1", "--format", "s16"]
+        cmd = ["pw-record", "-P", f'{{ node.name = "{MIC_NODE}" }}',
+               "--rate", str(SAMPLE_RATE), "--channels", "1", "--format", "s16"]
         if MIC != "default":
             cmd += ["--target", MIC]
         cmd.append("-")  # stdout: a small AU header, then little-endian samples
         while True:
+            if MIC != "default" and not mic_present():
+                time.sleep(5)  # not plugged in or not ready yet
+                continue
             try:
                 proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             except OSError:
                 time.sleep(10)
                 continue
+            self.proc, self.started = proc, time.time()
             try:
                 head = proc.stdout.read(8)  # magic, data offset
                 if len(head) == 8:
